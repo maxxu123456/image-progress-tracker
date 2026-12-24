@@ -218,6 +218,7 @@ private struct SliderCompare<Footer: View>: View {
                 .font(.headline)
             Text(item.dateCreated.toMediumString())
                 .font(.caption)
+                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
         }
     }
 
