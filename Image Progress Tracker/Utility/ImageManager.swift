@@ -59,14 +59,35 @@ enum ImageStore {
         var options: [CFString: Any] = [
             kCGImageDestinationLossyCompressionQuality: compressionQuality
         ]
-        for (key, value) in metadata {
+        for (key, value) in metadata where key != kCGImagePropertyGPSDictionary as String {
             options[key as CFString] = value
+        }
+        // The pixels are written as the sensor saw them, so the orientation must be
+        // the image's own; metadata that lacks it or disagrees would turn the photo.
+        options[kCGImagePropertyOrientation] = exifOrientation(image.imageOrientation)
+        if var tiff = options[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = nil
+            options[kCGImagePropertyTIFFDictionary] = tiff
         }
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             return nil
         }
         return output as Data
+    }
+
+    private static func exifOrientation(_ orientation: UIImage.Orientation) -> Int {
+        switch orientation {
+        case .up: 1
+        case .upMirrored: 2
+        case .down: 3
+        case .downMirrored: 4
+        case .leftMirrored: 5
+        case .right: 6
+        case .rightMirrored: 7
+        case .left: 8
+        @unknown default: 1
+        }
     }
 
     /// Returns true if the image file exists on disk.
@@ -174,25 +195,35 @@ enum ImageStore {
         return PreparedPhoto(data: data, preview: preview, captureDate: nil)
     }
 
-    /// EXIF DateTimeOriginal ("yyyy:MM:dd HH:mm:ss"), in its recorded UTC
-    /// offset when present, otherwise in the current time zone.
+    /// When the photo was taken ("yyyy:MM:dd HH:mm:ss"), in its recorded UTC
+    /// offset when present, otherwise in the current time zone. Falls back to
+    /// the digitized date, then to the file's TIFF date, which an editor may
+    /// have changed.
     private static func captureDate(of source: CGImageSource) -> Date? {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
-              let stamp = exif[kCGImagePropertyExifDateTimeOriginal] as? String else {
-            return nil
-        }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let candidates: [(stamp: Any?, offset: Any?)] = [
+            (exif[kCGImagePropertyExifDateTimeOriginal], exif[kCGImagePropertyExifOffsetTimeOriginal]),
+            (exif[kCGImagePropertyExifDateTimeDigitized], exif[kCGImagePropertyExifOffsetTimeDigitized]),
+            (tiff[kCGImagePropertyTIFFDateTime], exif[kCGImagePropertyExifOffsetTime]),
+        ]
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        if let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
-            formatter.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
-            if let date = formatter.date(from: stamp + offset) {
+        for case (let stamp as String, let offset) in candidates {
+            if let offset = offset as? String {
+                formatter.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+                if let date = formatter.date(from: stamp + offset) {
+                    return date
+                }
+            }
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            formatter.timeZone = .current
+            if let date = formatter.date(from: stamp) {
                 return date
             }
         }
-        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        formatter.timeZone = .current
-        return formatter.date(from: stamp)
+        return nil
     }
 
     // MARK: Thumbnails
@@ -291,6 +322,8 @@ enum ImageStore {
     /// Removes just the files, for photos that were never displayed (rolled-back
     /// imports) and so have nothing cached in memory. Safe to call from any thread.
     static func deleteFile(filename: String) {
+        // An empty name would resolve to the Documents folder itself.
+        guard !filename.isEmpty, filename != ".", filename != "..", !filename.contains("/") else { return }
         try? FileManager.default.removeItem(at: documentsDirectory.appendingPathComponent(filename))
         try? FileManager.default.removeItem(at: tierURL(filename: filename))
     }
@@ -370,7 +403,8 @@ enum ImageStore {
         let scaleX = box.width / pixelSize.width
         let scaleY = box.height / pixelSize.height
         let scale = contentMode == .fill ? max(scaleX, scaleY) : min(scaleX, scaleY)
-        let needed = Int((CGFloat(original) * scale).rounded(.up))
+        // A hair less, so that asking for exactly a bucket's size cannot round up past it.
+        let needed = Int((CGFloat(original) * scale - 0.01).rounded(.up))
         guard needed < original, let bucket = pixelBuckets.first(where: { $0 >= needed }), bucket < original else {
             return original
         }
@@ -532,6 +566,23 @@ final class ImageSaver: NSObject {
             } completionHandler: { success, _ in
                 DispatchQueue.main.async { completion?(success) }
             }
+        }
+    }
+}
+
+extension View {
+    /// Shown when a photo could not be copied to the library: usually because
+    /// permission was refused once, which iOS never asks about again.
+    func saveToPhotosErrorAlert(isPresented: Binding<Bool>) -> some View {
+        alert("Couldn't Save to Photos", isPresented: isPresented) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Check that PictureTrack is allowed to add photos in Settings, and that this iPhone has free storage.")
         }
     }
 }

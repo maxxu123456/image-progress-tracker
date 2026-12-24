@@ -37,6 +37,10 @@ struct Info: View {
                         title: "Edit notes",
                         detail: "Open a photo, tap the pencil button, then tap the checkmark to save."
                     )
+                    instructionRow(
+                        title: "Zoom in",
+                        detail: "Open a photo and pinch, or double-tap the spot you want to see up close."
+                    )
                 }
 
                 Section("Import and Export") {
@@ -53,11 +57,11 @@ struct Info: View {
                 Section("Delete and Compare") {
                     instructionRow(
                         title: "Delete a collection",
-                        detail: "Swipe left on a collection in the Groups list."
+                        detail: "Swipe left on a collection in the Groups list, then tap Delete."
                     )
                     instructionRow(
                         title: "Delete a photo",
-                        detail: "Inside a collection, long-press a photo and choose Delete."
+                        detail: "Inside a collection, long-press a photo, choose Delete, then confirm."
                     )
                     instructionRow(
                         title: "Compare progress",
@@ -72,7 +76,7 @@ struct Info: View {
                     )
                     instructionRow(
                         title: "Dates",
-                        detail: "Imported photos try to use the original library date. You can adjust the date before saving a new item."
+                        detail: "Photos from your library use the date they were taken, when the photo includes one. You can change the date before saving."
                     )
                 }
             }

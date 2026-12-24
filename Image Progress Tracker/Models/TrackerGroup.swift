@@ -17,4 +17,13 @@ final class TrackerGroup {
         self.items = []
         self.id = id
     }
+
+    /// Cut to the longest name a collection file can carry, so that every group can be exported.
+    static func exportableName(_ name: String) -> String {
+        var name = name
+        while name.utf8.count > CollectionArchiveFormat.Limits.maxNameBytes {
+            name.removeLast()
+        }
+        return name
+    }
 }

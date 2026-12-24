@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import PhotosUI
-import Photos
 import AVFoundation
 
 struct AddingItemForm: View {
@@ -20,6 +19,8 @@ struct AddingItemForm: View {
     /// later is ignored instead of replacing the newer photo.
     @State private var photoRequestID = UUID()
     @State private var itemDate: Date = .now
+    /// The chosen photo carried no date, so `itemDate` is only today's.
+    @State private var dateIsGuess = false
 
     @State private var showingCamera = false
     @State private var showingPhotoPicker = false
@@ -78,13 +79,19 @@ struct AddingItemForm: View {
                 }
 
                 if hasPhoto {
-                    Section("Date Taken") {
+                    Section {
                         DatePicker(
                             "Date",
                             selection: $itemDate,
                             in: ...Date.now,
                             displayedComponents: .date
                         )
+                    } header: {
+                        Text("Date Taken")
+                    } footer: {
+                        if dateIsGuess {
+                            Text("This photo has no date, so today is filled in. Change it if needed.")
+                        }
                     }
                 }
 
@@ -103,18 +110,20 @@ struct AddingItemForm: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveItem() }
-                        .disabled(!hasPhoto)
+                        .disabled(!hasPhoto || isLoadingPhoto || isSaving)
                 }
             }
         }
-        .interactiveDismissDisabled(isSaving)
+        // A new camera photo exists nowhere else yet, so a stray swipe must not
+        // discard it; Cancel still does.
+        .interactiveDismissDisabled(isSaving || isLoadingPhoto || hasPhoto)
         // The camera UI is designed to own the whole screen; in a sheet it
         // becomes a small form sheet on the iPhone Duo's inner display.
         .fullScreenCover(isPresented: $showingCamera) {
             ImagePicker(image: $capturedImage, metadata: $capturedMetadata)
                 .ignoresSafeArea()
         }
-        .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared())
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         // Originals are stored byte-for-byte and travel in exported
         // collections, so leave the location out at the source.
         .photosPickerMetadataOptions(.removeLocation)
@@ -197,6 +206,7 @@ struct AddingItemForm: View {
             }
             photo = prepared
             itemDate = .now
+            dateIsGuess = false
         }
     }
 
@@ -223,15 +233,11 @@ struct AddingItemForm: View {
                 return
             }
 
-            // Prefer the date embedded in the photo; fall back to the library
-            // asset's date, which is only readable with library access.
-            var resolvedDate = prepared.captureDate
-            if resolvedDate == nil, let assetID = item.itemIdentifier {
-                resolvedDate = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject?.creationDate
-            }
-
             photo = prepared
-            itemDate = min(resolvedDate ?? .now, .now)
+            // Without a date in the photo, today; asking for the whole library
+            // just to look one up would not be worth it, and the form can change it.
+            itemDate = min(prepared.captureDate ?? .now, .now)
+            dateIsGuess = prepared.captureDate == nil
             isLoadingPhoto = false
         }
     }
@@ -255,6 +261,15 @@ struct AddingItemForm: View {
                 return
             }
 
+            // Deleted meanwhile (from another window): saving into it would
+            // succeed and still keep nothing.
+            guard group.modelContext != nil else {
+                ImageStore.deleteImage(filename: filename)
+                errorMessage = "This group was deleted, so the photo can't be added to it."
+                showingError = true
+                return
+            }
+
             let newItem = TrackerItem(imageFilename: filename, notes: notes, dateCreated: itemDate)
             newItem.group = group
             modelContext.insert(newItem)
@@ -262,7 +277,9 @@ struct AddingItemForm: View {
             do {
                 try modelContext.save()
             } catch {
-                // Model save failed — clean up the orphaned image file
+                // Model save failed — drop the pending row too, or a later save would
+                // commit it without its photo, then clean up the image file.
+                modelContext.rollback()
                 ImageStore.deleteImage(filename: filename)
                 errorMessage = "Failed to save. Please try again."
                 showingError = true

@@ -27,6 +27,9 @@ struct CompareSelect: View {
                             .aspectRatio(1, contentMode: .fit)
                             .imageSelected(condition: isSelected)
                             .contentShape(Rectangle())
+                            .accessibilityElement()
+                            .accessibilityLabel(item.dateCreated.toMediumString())
+                            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                             .onTapGesture {
                                 if !isSelected && draft.count < 2 {
                                     if draft.isEmpty {

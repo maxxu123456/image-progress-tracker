@@ -6,6 +6,7 @@ struct AddingGroupForm: View {
     @Environment(\.modelContext) private var modelContext
     @State private var groupName = ""
     @State private var icon = Symbols.defaultSymbol
+    @State private var showingError = false
 
     var body: some View {
         NavigationStack {
@@ -32,14 +33,23 @@ struct AddingGroupForm: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let group = TrackerGroup(name: groupName, icon: icon)
-                        modelContext.insert(group)
-                        try? modelContext.save()
-                        dismiss()
+                        modelContext.insert(TrackerGroup(name: TrackerGroup.exportableName(groupName), icon: icon))
+                        do {
+                            try modelContext.save()
+                            dismiss()
+                        } catch {
+                            modelContext.rollback()
+                            showingError = true
+                        }
                     }
                     // Same rule the collection file format enforces on export/import.
                     .disabled(!CollectionArchiveFormat.isNonBlankName(groupName))
                 }
+            }
+            .alert("Couldn't Save the Group", isPresented: $showingError) {
+                Button("OK") {}
+            } message: {
+                Text("Free up some storage on this iPhone, then try again.")
             }
         }
     }

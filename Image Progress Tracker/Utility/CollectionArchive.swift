@@ -12,15 +12,15 @@ extension UTType {
 /// App-side failures; format violations surface as CollectionArchiveFormat.FormatError.
 enum CollectionArchiveError: LocalizedError {
     case unreadableFile
-    case missingImage(String)
+    case missingImage(Date)
     case invalidImageData(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadableFile:
             return "The selected file could not be read."
-        case .missingImage(let filename):
-            return "Export failed because image data is missing for \(filename)."
+        case .missingImage(let date):
+            return "The photo from \(date.toMediumString()) is missing its picture. Delete it, then export again."
         case .invalidImageData(let identifier):
             return "The collection contains a photo that is not a readable image (\(identifier))."
         }
@@ -94,8 +94,8 @@ enum CollectionArchiveService {
             // Every format rule and the free space are checked before a byte is written.
             let preflightItems = try items.map { item, metadata in
                 let url = ImageStore.documentsDirectory.appendingPathComponent(item.imageFilename)
-                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-                    throw CollectionArchiveError.missingImage(item.imageFilename)
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                    throw CollectionArchiveError.missingImage(item.dateCreated)
                 }
                 return CollectionArchiveFormat.PreflightItem(metadata: metadata, imageByteCount: size)
             }
@@ -114,7 +114,7 @@ enum CollectionArchiveService {
             for (item, metadata) in items {
                 try Task.checkCancellation()
                 guard let imageData = ImageStore.loadImageData(filename: item.imageFilename) else {
-                    throw CollectionArchiveError.missingImage(item.imageFilename)
+                    throw CollectionArchiveError.missingImage(item.dateCreated)
                 }
                 // Same check import applies, so an unimportable photo fails here instead.
                 guard ImageStore.isTransferableImageData(imageData) else {
@@ -178,9 +178,13 @@ enum CollectionArchiveService {
     }
 
     /// Deletes photos left behind by an import that never reached its save
-    /// (the process was killed or crashed part-way through). Run at launch.
-    static func recoverInterruptedImports(container: ModelContainer) async {
+    /// (the process was killed or crashed part-way through), and the copy of
+    /// the collection file it was reading. Run at launch. Returns true if an
+    /// import was cut short, so the user can be told to repeat it.
+    static func recoverInterruptedImports(container: ModelContainer) async -> Bool {
         await Task.detached(priority: .utility) {
+            var wasCutShort = false
+            removeAbandonedInboxCopies()
             for journal in ImportJournal.leftovers() {
                 let names = journal.filenames
                 let context = ModelContext(container)
@@ -190,12 +194,27 @@ enum CollectionArchiveService {
                 // If the store cannot be read, keep the files and the record for next time.
                 guard let referenced else { continue }
                 let kept = Set(referenced)
+                if kept.isEmpty { wasCutShort = true }
                 for filename in names where !kept.contains(filename) {
                     ImageStore.deleteFile(filename: filename)
                 }
                 journal.finish()
             }
+            return wasCutShort
         }.value
+    }
+
+    /// Inbox copies outlive only an import that never finished. Judged by when
+    /// the copy arrived (it keeps the original's own dates), so a file that has
+    /// just opened the app is left for its import.
+    private static func removeAbandonedInboxCopies() {
+        let inbox = ImageStore.documentsDirectory.appendingPathComponent("Inbox", isDirectory: true)
+        let copies = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
+        for copy in copies {
+            guard let arrived = (try? copy.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate,
+                  arrived < Date.now.addingTimeInterval(-24 * 60 * 60) else { continue }
+            try? FileManager.default.removeItem(at: copy)
+        }
     }
 
     /// Returns the picked file as a read-only memory map of a private copy.

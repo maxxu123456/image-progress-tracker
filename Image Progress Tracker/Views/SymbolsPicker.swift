@@ -11,6 +11,7 @@ struct SymbolsPicker: View {
                     .font(.largeTitle)
                     .foregroundStyle(icon == shownIcon ? Color.blue : Color.primary)
                     .padding(.top)
+                    .accessibilityAddTraits(icon == shownIcon ? [.isButton, .isSelected] : .isButton)
                     .onTapGesture {
                         withAnimation {
                             icon = shownIcon

@@ -2,8 +2,12 @@ import SwiftUI
 import SwiftData
 
 struct ContentView: View {
-    @Query(sort: \TrackerGroup.name) private var groups: [TrackerGroup]
+    /// What happened to PictureTrack 1.0.1's data at launch.
+    let legacyImport: LegacyImport.Outcome
+    /// By name the way Finder and Files do it: "Week 2" before "Week 10", capitals ignored.
+    @Query(sort: [SortDescriptor(\TrackerGroup.name, comparator: .localizedStandard)]) private var groups: [TrackerGroup]
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     /// The open group's id. Scene storage, so the open collection survives the
     /// scene being rebuilt (fold/unfold, multitasking resizes, relaunch).
     @SceneStorage("selectedGroupID") private var selectedGroupID: String?
@@ -16,6 +20,11 @@ struct ContentView: View {
     @State private var pendingImports: [URL] = []
     @State private var showingTransferError = false
     @State private var transferErrorMessage = ""
+    @State private var legacyImportMessage: String?
+    @State private var groupToDelete: TrackerGroup?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// Taller than wide with room for two columns: the open iPhone Duo held upright.
+    @State private var isUpright = false
 
     private var selectedGroup: TrackerGroup? {
         guard let selectedGroupID else { return nil }
@@ -25,7 +34,7 @@ struct ContentView: View {
     var body: some View {
         // Collapses to a single stack on compact widths (the outer display,
         // other iPhones); shows groups beside the open group on the inner display.
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
         } detail: {
             if let group = selectedGroup {
@@ -33,14 +42,41 @@ struct ContentView: View {
                     ItemsView(group: group)
                 }
                 .id(group.id)
-            } else if !groups.isEmpty {
-                // With no groups at all, the sidebar's own empty state is enough.
+            } else if groups.isEmpty {
+                // Not blank: held upright, the open iPhone Duo can hide the sidebar.
+                ContentUnavailableView {
+                    Label("Track Your Progress", systemImage: "photo.stack")
+                } description: {
+                    Text("Add a group, then add photos to it over time and compare them.")
+                } actions: {
+                    Button("Add Group") { addingGroup = true }
+                }
+            } else {
                 ContentUnavailableView(
                     "No Group Selected",
                     systemImage: "folder",
                     description: Text("Choose a Group to see its photos.")
                 )
             }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: Bool.self) { proxy in
+            // With the safe area, or the keyboard would make an upright screen
+            // look sideways and slide the groups over the note being typed.
+            let edges = proxy.safeAreaInsets
+            return proxy.size.height + edges.top + edges.bottom > proxy.size.width + edges.leading + edges.trailing
+        } action: { isUpright = $0 }
+        // Upright, the groups slide over the photos: show them to choose one, then
+        // get them out of the way. Sideways there is room for both.
+        // Runs on every turn and every choice, because the system hides the list
+        // itself when the phone is turned upright, even with nothing chosen yet.
+        .onChange(of: isUpright, initial: true) { updateColumns() }
+        .onChange(of: selectedGroup?.id) { updateColumns() }
+        .onChange(of: groups.isEmpty) { updateColumns() }
+        .onChange(of: scenePhase) { updateColumns() }
+        // A remembered group that no longer exists would open a dead end.
+        .onChange(of: selectedGroup == nil, initial: true) { _, isMissing in
+            if isMissing { selectedGroupID = nil }
         }
         .sheet(isPresented: $addingGroup) {
             AddingGroupForm()
@@ -75,13 +111,30 @@ struct ContentView: View {
                 progressOverlay(title: "Importing Collection…")
             }
         }
+        .alert("Your Earlier Photos", isPresented: Binding { legacyImportMessage != nil } set: { if !$0 { legacyImportMessage = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(legacyImportMessage ?? "")
+        }
         .task {
-            await CollectionArchiveService.recoverInterruptedImports(container: modelContext.container)
+            reportLegacyImport()
+            if await CollectionArchiveService.recoverInterruptedImports(container: modelContext.container) {
+                transferErrorMessage = "The last import didn't finish, so nothing was added. Please import the file again."
+                showingTransferError = true
+            }
         }
     }
 
+    private func updateColumns() {
+        // In the background the system lays the app out in every orientation for the
+        // app switcher; following those would leave the groups shown or hidden at random.
+        guard scenePhase == .active else { return }
+        let hasNothingToChoose = selectedGroup != nil || groups.isEmpty
+        withAnimation { columnVisibility = isUpright && hasNothingToChoose ? .detailOnly : .all }
+    }
+
     private var sidebar: some View {
-        VStack {
+        Group {
             if groups.isEmpty {
                 ContentUnavailableView(
                     "No Groups",
@@ -94,13 +147,28 @@ struct ContentView: View {
                         NavigationLink(value: group.id) {
                             GroupRow(group: group)
                         }
+                        // Never on a full swipe, and only after asking: the photos
+                        // may exist nowhere else.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash") { groupToDelete = group }
+                                .tint(.red)
+                        }
+                        // On the row, so the question points at the group it is about.
+                        .confirmationDialog(
+                            "Delete Group?",
+                            isPresented: Binding { groupToDelete?.id == group.id } set: { if !$0 { groupToDelete = nil } },
+                            titleVisibility: .visible
+                        ) {
+                            Button("Delete", role: .destructive) { delete(group) }
+                        } message: {
+                            Text(deletionWarning(for: group))
+                        }
                     }
-                    .onDelete(perform: deleteGroups)
                 }
             }
 
-            Spacer()
-
+        }
+        .safeAreaInset(edge: .bottom) {
             Button {
                 addingGroup = true
             } label: {
@@ -110,6 +178,8 @@ struct ContentView: View {
             .buttonStyle(.glass)
             .padding()
         }
+        // The only keyboard is the note editor's, in the other column.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationTitle("Groups")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -124,27 +194,52 @@ struct ContentView: View {
         }
     }
 
-    private func deleteGroups(at offsets: IndexSet) {
-        for index in offsets {
-            let group = groups[index]
-            let filenames = group.items.map(\.imageFilename)
-            if group.id == selectedGroupID {
-                selectedGroupID = nil
+    /// A second window must not repeat what the first one said.
+    private static var hasReportedRecovery = false
+
+    /// Silent when everything came across, which is the normal case.
+    private func reportLegacyImport() {
+        var outcome = legacyImport
+        if outcome == .failed {
+            // The old file may only have been locked while the phone was; it is not now.
+            outcome = Library.importLegacyData(into: modelContext.container)
+        }
+        switch outcome {
+        case .failed:
+            legacyImportMessage = "PictureTrack couldn't bring over the photos from your previous version yet. They're still on this iPhone. Free up some storage, then close and reopen the app."
+        case .imported(_, _, let recovered) where recovered > 0 && !Self.hasReportedRecovery:
+            Self.hasReportedRecovery = true
+            legacyImportMessage = "Some photos from your previous version had lost their group. They're in a new group called \(LegacyImport.recoveredGroupName)."
+        case .imported, .nothingToImport:
+            break
+        }
+    }
+
+    private func deletionWarning(for group: TrackerGroup) -> String {
+        let count = group.items.count
+        guard count > 0 else { return "“\(group.name)” has no photos." }
+        return "“\(group.name)” and its \(count == 1 ? "photo" : "\(count) photos") will be deleted from PictureTrack. This can't be undone."
+    }
+
+    private func delete(_ group: TrackerGroup) {
+        guard group.modelContext != nil else { return }
+        let filenames = group.items.map(\.imageFilename)
+        if group.id == selectedGroupID {
+            selectedGroupID = nil
+        }
+        modelContext.delete(group)
+        do {
+            try modelContext.save()
+            // Deliberately synchronous: the rows are already gone, so if the
+            // process died before a deferred cleanup ran, these files would be
+            // orphaned in Documents forever (nothing sweeps for them).
+            for filename in filenames {
+                ImageStore.deleteImage(filename: filename)
             }
-            modelContext.delete(group)
-            do {
-                try modelContext.save()
-                // Deliberately synchronous: the rows are already gone, so if the
-                // process died before a deferred cleanup ran, these files would be
-                // orphaned in Documents forever (nothing sweeps for them).
-                for filename in filenames {
-                    ImageStore.deleteImage(filename: filename)
-                }
-            } catch {
-                // Model delete failed; image files preserved. Undo the pending
-                // delete too, or a later save would commit it and orphan them.
-                modelContext.rollback()
-            }
+        } catch {
+            // Model delete failed; image files preserved. Undo the pending
+            // delete too, or a later save would commit it and orphan them.
+            modelContext.rollback()
         }
     }
 
@@ -185,9 +280,11 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             // This overlay spans both columns, so on a partly folded iPhone Duo
-            // its center is the hinge; keep the card on the leading side.
+            // its center is the hinge; keep the card on the leading side, or above
+            // the hinge when the phone is turned.
             GeometryReader { proxy in
-                let fold = proxy.reservedRegions(kind: .division).first(where: \.isActive)
+                let fold = proxy.reservedRegions(kind: .division).first(where: \.isActive)?.frame
+                let foldIsVertical = fold.map { $0.height > $0.width } ?? false
                 VStack(spacing: 12) {
                     ProgressView()
                         .controlSize(.large)
@@ -196,7 +293,10 @@ struct ContentView: View {
                 }
                 .padding(24)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                .frame(width: fold.map { max($0.frame.minX, 0) } ?? proxy.size.width, height: proxy.size.height)
+                .frame(
+                    width: foldIsVertical ? max(fold?.minX ?? 0, 0) : proxy.size.width,
+                    height: fold == nil || foldIsVertical ? proxy.size.height : max(fold?.minY ?? 0, 0)
+                )
             }
         }
     }
@@ -226,14 +326,20 @@ private final class BackgroundActivity {
 private struct GroupRow: View {
     let group: TrackerGroup
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        // Side by side, the largest text sizes break both in the middle of a word.
+        let labels = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         HStack {
             Image(systemName: group.icon)
-            Text(group.name)
-            Text(group.items.count == 1 ? "1 item" : "\(group.items.count) items")
-                .fontWeight(.light)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            labels {
+                Text(group.name)
+                Text(group.items.count == 1 ? "1 item" : "\(group.items.count) items")
+                    .fontWeight(.light)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

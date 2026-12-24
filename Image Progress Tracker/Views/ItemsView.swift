@@ -133,6 +133,8 @@ private struct GroupItemsList: View, Equatable {
     let groupID: String
     @Binding var showingSavedPopup: Bool
     @State private var showingCompare = false
+    @State private var showingSaveToPhotosError = false
+    @State private var itemToDelete: TrackerItem?
     @Query private var items: [TrackerItem]
 
     /// Adaptive columns: two on compact iPhones and the Duo's outer display,
@@ -177,6 +179,8 @@ private struct GroupItemsList: View, Equatable {
                                 VStack(spacing: 6) {
                                     Text(item.dateCreated.toMediumString())
                                         .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.5)
                                     AsyncThumbnail(filename: item.imageFilename)
                                         .aspectRatio(1, contentMode: .fit)
                                 }
@@ -184,7 +188,10 @@ private struct GroupItemsList: View, Equatable {
                             .contextMenu {
                                 Button {
                                     ImageSaver().saveToPhotoLibrary(filename: item.imageFilename, creationDate: item.dateCreated) { success in
-                                        guard success else { return }
+                                        guard success else {
+                                            showingSaveToPhotosError = true
+                                            return
+                                        }
                                         withAnimation { showingSavedPopup = true }
                                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                                             withAnimation { showingSavedPopup = false }
@@ -195,21 +202,20 @@ private struct GroupItemsList: View, Equatable {
                                 }
 
                                 Button(role: .destructive) {
-                                    let filename = item.imageFilename
-                                    withAnimation(.easeOut) {
-                                        modelContext.delete(item)
-                                        do {
-                                            try modelContext.save()
-                                            ImageStore.deleteImage(filename: filename)
-                                        } catch {
-                                            // Model delete failed; image file preserved. Undo the
-                                            // pending delete so a later save cannot orphan it.
-                                            modelContext.rollback()
-                                        }
-                                    }
+                                    itemToDelete = item
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
+                            }
+                            // On the cell, so the question points at the photo it is about.
+                            .confirmationDialog(
+                                "Delete Photo?",
+                                isPresented: Binding { itemToDelete?.id == item.id } set: { if !$0 { itemToDelete = nil } },
+                                titleVisibility: .visible
+                            ) {
+                                Button("Delete", role: .destructive) { delete(item) }
+                            } message: {
+                                Text("The photo from \(item.dateCreated.toMediumString()) will be deleted from PictureTrack. This can't be undone.")
                             }
                         }
                     }
@@ -217,12 +223,29 @@ private struct GroupItemsList: View, Equatable {
                 }
             }
         }
-        // Full screen so the two photos get the whole display — on the iPhone
-        // Duo the split lands on the fold, one photo per half. Reuses this
+        .saveToPhotosErrorAlert(isPresented: $showingSaveToPhotosError)
+        // Full screen so the two photos get the whole display — on a partly
+        // folded iPhone Duo the split lands on the fold, one photo per half. Reuses this
         // query's newest-first array instead of re-sorting group.items.
         .fullScreenCover(isPresented: $showingCompare) {
             NavigationStack {
                 CompareView(items: items)
+            }
+        }
+    }
+
+    private func delete(_ item: TrackerItem) {
+        guard item.modelContext != nil else { return }
+        let filename = item.imageFilename
+        withAnimation(.easeOut) {
+            modelContext.delete(item)
+            do {
+                try modelContext.save()
+                ImageStore.deleteImage(filename: filename)
+            } catch {
+                // Model delete failed; image file preserved. Undo the pending
+                // delete so a later save cannot orphan it.
+                modelContext.rollback()
             }
         }
     }

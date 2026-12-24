@@ -1,8 +1,12 @@
 import Foundation
 
 extension Date {
-    private static let mediumStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        .locale(Locale(identifier: "en_US"))
+    /// Always the Gregorian calendar, whatever the device uses, as in 1.0.1.
+    private static let mediumStyle: Date.FormatStyle = {
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: "en_US"))
+        style.calendar = Calendar(identifier: .gregorian)
+        return style
+    }()
 
     /// Formats the date as medium style (e.g., "Jan 12, 2024").
     func toMediumString() -> String {
