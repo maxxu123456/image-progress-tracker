@@ -42,21 +42,36 @@ struct ContentView: View {
                     ItemsView(group: group)
                 }
                 .id(group.id)
-            } else if groups.isEmpty {
-                // Not blank: held upright, the open iPhone Duo can hide the sidebar.
-                ContentUnavailableView {
-                    Label("Track Your Progress", systemImage: "photo.stack")
-                } description: {
-                    Text("Add a group, then add photos to it over time and compare them.")
-                } actions: {
-                    Button("Add Group") { addingGroup = true }
-                }
             } else {
-                ContentUnavailableView(
-                    "No Group Selected",
-                    systemImage: "folder",
-                    description: Text("Choose a Group to see its photos.")
-                )
+                Group {
+                    if groups.isEmpty {
+                        // Not blank: held upright, the open iPhone Duo can hide the sidebar.
+                        ContentUnavailableView {
+                            Label("Track Your Progress", systemImage: "photo.stack")
+                        } description: {
+                            Text("Add a group, then add photos to it over time and compare them.")
+                        } actions: {
+                            Button("Add Group") { addingGroup = true }
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            "No Group Selected",
+                            systemImage: "folder",
+                            description: Text("Choose a Group to see its photos.")
+                        )
+                    }
+                }
+                // On one column this page is what starts to slide in when a group is
+                // opened, before the group takes its place. Without a title the bar
+                // would be measured as empty, and only grow, pushing the photos
+                // down, once the slide ends. The title itself is not shown.
+                .navigationTitle("PictureTrack")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    }
+                }
             }
         }
         .navigationSplitViewStyle(.balanced)

@@ -15,6 +15,7 @@
 		9A3D7E222F6A100100B8C001 /* CollectionArchiveFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A3D7E212F6A100100B8C001 /* CollectionArchiveFormat.swift */; };
 		9A3D7E282F6A100100B8C001 /* RealmFileReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A3D7E272F6A100100B8C001 /* RealmFileReader.swift */; };
 		9A3D7E262F6A100100B8C001 /* LegacyImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A3D7E252F6A100100B8C001 /* LegacyImport.swift */; };
+		9A21A10027F0000100000001 /* PhotoAligner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A21A10027F0000100000002 /* PhotoAligner.swift */; };
 		9A616E0526FBD46A001E59DC /* DateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A616E0426FBD46A001E59DC /* DateManager.swift */; };
 		9A616E0726FBD637001E59DC /* ItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A616E0626FBD637001E59DC /* ItemView.swift */; };
 		9A3D7E242F6A100100B8C001 /* ZoomablePhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A3D7E232F6A100100B8C001 /* ZoomablePhoto.swift */; };
@@ -44,6 +45,7 @@
 		9A3D7E212F6A100100B8C001 /* CollectionArchiveFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionArchiveFormat.swift; sourceTree = "<group>"; };
 		9A3D7E272F6A100100B8C001 /* RealmFileReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealmFileReader.swift; sourceTree = "<group>"; };
 		9A3D7E252F6A100100B8C001 /* LegacyImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyImport.swift; sourceTree = "<group>"; };
+		9A21A10027F0000100000002 /* PhotoAligner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAligner.swift; sourceTree = "<group>"; };
 		9A616E0426FBD46A001E59DC /* DateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateManager.swift; sourceTree = "<group>"; };
 		9A616E0626FBD637001E59DC /* ItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemView.swift; sourceTree = "<group>"; };
 		9A3D7E232F6A100100B8C001 /* ZoomablePhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomablePhoto.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 				9A3D7E212F6A100100B8C001 /* CollectionArchiveFormat.swift */,
 				9A3D7E272F6A100100B8C001 /* RealmFileReader.swift */,
 				9A3D7E252F6A100100B8C001 /* LegacyImport.swift */,
+				9A21A10027F0000100000002 /* PhotoAligner.swift */,
 				9A262243276FD2C200CA1BB2 /* Symbols.swift */,
 				9A262245276FE8F000CA1BB2 /* Constants.swift */,
 			);
@@ -256,6 +259,7 @@
 				9A3D7E222F6A100100B8C001 /* CollectionArchiveFormat.swift in Sources */,
 				9A3D7E282F6A100100B8C001 /* RealmFileReader.swift in Sources */,
 				9A3D7E262F6A100100B8C001 /* LegacyImport.swift in Sources */,
+				9A21A10027F0000100000001 /* PhotoAligner.swift in Sources */,
 				9A262244276FD2C200CA1BB2 /* Symbols.swift in Sources */,
 				9A262241276FD24900CA1BB2 /* SymbolsPicker.swift in Sources */,
 				9A616E0526FBD46A001E59DC /* DateManager.swift in Sources */,
@@ -412,7 +416,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
+				MARKETING_VERSION = 2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maxxu.tracker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -439,7 +443,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
+				MARKETING_VERSION = 2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maxxu.tracker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

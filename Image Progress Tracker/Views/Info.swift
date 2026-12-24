@@ -65,7 +65,7 @@ struct Info: View {
                     )
                     instructionRow(
                         title: "Compare progress",
-                        detail: "When a collection has at least two photos, use the Before vs. After button."
+                        detail: "When a collection has at least two photos, use the Before vs. After button. Choose Slider to lay one photo over the other and fade between them."
                     )
                 }
 
